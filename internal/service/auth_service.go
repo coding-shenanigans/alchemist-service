@@ -15,15 +15,18 @@ import (
 type AuthService struct {
 	userRepository    *repository.UserRepository
 	sessionRepository *repository.SessionRepository
+	profileRepository *repository.ProfileRepository
 }
 
 func NewAuthService(
 	userRepository *repository.UserRepository,
 	sessionRepository *repository.SessionRepository,
+	profileRepository *repository.ProfileRepository,
 ) *AuthService {
 	return &AuthService{
 		userRepository:    userRepository,
 		sessionRepository: sessionRepository,
+		profileRepository: profileRepository,
 	}
 }
 
@@ -53,6 +56,11 @@ func (s *AuthService) Signup(
 	user, apiErr := s.userRepository.CreateUser(
 		email, username, string(hashedPasswordBytes),
 	)
+	if apiErr != nil {
+		return nil, apiErr
+	}
+
+	_, apiErr = s.profileRepository.CreateProfile(user.Id)
 	if apiErr != nil {
 		return nil, apiErr
 	}
