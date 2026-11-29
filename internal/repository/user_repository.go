@@ -13,10 +13,10 @@ import (
 )
 
 type UserRepository struct {
-	db *sqlx.DB
+	db sqlx.Ext
 }
 
-func NewUserRepository(db *sqlx.DB) *UserRepository {
+func NewUserRepository(db sqlx.Ext) *UserRepository {
 	return &UserRepository{db: db}
 }
 
@@ -31,7 +31,7 @@ func (r *UserRepository) EmailExists(email string) *exception.ApiError {
 		);
 	`
 
-	err := r.db.Get(&exists, query, email)
+	err := sqlx.Get(r.db, &exists, query, email)
 	if err != nil {
 		// TODO: log error
 		return exception.NewApiError(
@@ -59,7 +59,7 @@ func (r *UserRepository) UsernameExists(username string) *exception.ApiError {
 		);
 	`
 
-	err := r.db.Get(&exists, query, username)
+	err := sqlx.Get(r.db, &exists, query, username)
 	if err != nil {
 		// TODO: log error
 		return exception.NewApiError(
@@ -81,36 +81,18 @@ func (r *UserRepository) UsernameExists(username string) *exception.ApiError {
 func (r *UserRepository) CreateUser(
 	email string, username string, password string,
 ) (*model.User, *exception.ApiError) {
-	// TODO: Remove unnecessary query. See create wish list implementation in the
-	// wish list repository.
-	var id int
+	user := new(model.User)
 	query := `
 		INSERT INTO users (email, username, password)
 		VALUES ($1, $2, $3)
-		RETURNING id;
+		RETURNING *;
 	`
 
-	err := r.db.Get(&id, query, email, username, password)
+	err := sqlx.Get(r.db, user, query, email, username, password)
 	if err != nil {
 		// TODO: log error
 		return nil, exception.NewApiError(
 			http.StatusInternalServerError, "failed to create the user",
-		)
-	}
-
-	user := new(model.User)
-	query = `
-		SELECT *
-		FROM users
-		WHERE id = $1
-		LIMIT 1;
-	`
-
-	err = r.db.Get(user, query, id)
-	if err != nil {
-		// TODO: log error
-		return nil, exception.NewApiError(
-			http.StatusInternalServerError, "failed to fetch the user",
 		)
 	}
 
@@ -129,7 +111,7 @@ func (r *UserRepository) GetUserById(
 		LIMIT 1;
 	`
 
-	err := r.db.Get(user, query, id)
+	err := sqlx.Get(r.db, user, query, id)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, exception.NewApiError(
@@ -158,7 +140,7 @@ func (r *UserRepository) GetUserByEmail(
 		LIMIT 1;
 	`
 
-	err := r.db.Get(user, query, email)
+	err := sqlx.Get(r.db, user, query, email)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, exception.NewApiError(
@@ -187,7 +169,7 @@ func (r *UserRepository) GetUserByUsername(
 		LIMIT 1;
 	`
 
-	err := r.db.Get(user, query, username)
+	err := sqlx.Get(r.db, user, query, username)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, exception.NewApiError(
@@ -218,7 +200,7 @@ func (r *UserRepository) ListUsers(
 		LIMIT $3
 	`
 
-	err := r.db.Select(&users, query, usernameFilter, lastId, pageSize)
+	err := sqlx.Select(r.db, &users, query, usernameFilter, lastId, pageSize)
 	if err != nil {
 		// TODO: log error
 		return nil, exception.NewApiError(

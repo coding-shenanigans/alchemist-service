@@ -9,10 +9,10 @@ import (
 )
 
 type ProfileRepository struct {
-	db *sqlx.DB
+	db sqlx.Ext
 }
 
-func NewProfileRepository(db *sqlx.DB) *ProfileRepository {
+func NewProfileRepository(db sqlx.Ext) *ProfileRepository {
 	return &ProfileRepository{db: db}
 }
 
@@ -27,7 +27,7 @@ func (r *ProfileRepository) CreateProfile(
 		RETURNING *;
 	`
 
-	err := r.db.Get(profile, query, userId)
+	err := sqlx.Get(r.db, profile, query, userId)
 	if err != nil {
 		// TODO: log error
 		return nil, exception.NewApiError(

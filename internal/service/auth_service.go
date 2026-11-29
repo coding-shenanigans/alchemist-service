@@ -13,17 +13,20 @@ import (
 )
 
 type AuthService struct {
+	transactor        *repository.Transactor
 	userRepository    *repository.UserRepository
 	sessionRepository *repository.SessionRepository
 	profileRepository *repository.ProfileRepository
 }
 
 func NewAuthService(
+	transactor *repository.Transactor,
 	userRepository *repository.UserRepository,
 	sessionRepository *repository.SessionRepository,
 	profileRepository *repository.ProfileRepository,
 ) *AuthService {
 	return &AuthService{
+		transactor:        transactor,
 		userRepository:    userRepository,
 		sessionRepository: sessionRepository,
 		profileRepository: profileRepository,
@@ -53,14 +56,25 @@ func (s *AuthService) Signup(
 		)
 	}
 
-	user, apiErr := s.userRepository.CreateUser(
-		email, username, string(hashedPasswordBytes),
-	)
-	if apiErr != nil {
-		return nil, apiErr
-	}
+	var user *model.User
 
-	_, apiErr = s.profileRepository.CreateProfile(user.Id)
+	apiErr = s.transactor.InTx(
+		func(r *repository.Repositories) *exception.ApiError {
+			user, apiErr = r.Users.CreateUser(
+				email, username, string(hashedPasswordBytes),
+			)
+			if apiErr != nil {
+				return apiErr
+			}
+
+			_, apiErr = r.Profiles.CreateProfile(user.Id)
+			if apiErr != nil {
+				return apiErr
+			}
+
+			return nil
+		},
+	)
 	if apiErr != nil {
 		return nil, apiErr
 	}
