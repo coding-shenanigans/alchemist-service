@@ -3,9 +3,10 @@ package repository
 import (
 	"net/http"
 
+	"github.com/jmoiron/sqlx"
+
 	"github.com/coding-shenanigans/alchemist-service/internal/exception"
 	"github.com/coding-shenanigans/alchemist-service/internal/model"
-	"github.com/jmoiron/sqlx"
 )
 
 type ProfileRepository struct {
