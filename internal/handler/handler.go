@@ -20,14 +20,19 @@ func RegisterEndpoints(
 		log.Fatalf("failed to connect to the database: %v", err)
 	}
 
+	transactor := repository.NewTransactor(db)
+
 	// create repositories
 	userRepository := repository.NewUserRepository(db)
 	sessionRepository := repository.NewSessionRepository(db)
 	wishListRepository := repository.NewWishListRepository(db)
 	itemRepository := repository.NewItemRepository(db)
+	profileRepository := repository.NewProfileRepository(db)
 
 	// create services
-	authService := service.NewAuthService(userRepository, sessionRepository)
+	authService := service.NewAuthService(
+		transactor, userRepository, sessionRepository, profileRepository,
+	)
 	wishListService := service.NewWishListService(userRepository, wishListRepository)
 	userService := service.NewUserService(userRepository)
 	itemService := service.NewItemService(
