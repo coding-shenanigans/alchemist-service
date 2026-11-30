@@ -1,5 +1,7 @@
 package dto
 
+import "github.com/coding-shenanigans/alchemist-service/internal/model"
+
 type GetUserProfileResponse struct {
-	Username string `json:"username"`
+	Profile *model.ProfileWithUser `json:"profile"`
 }

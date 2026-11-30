@@ -12,24 +12,34 @@ import (
 const queryMinLength = 3
 
 type UserService struct {
-	userRepository *repository.UserRepository
+	userRepository    *repository.UserRepository
+	profileRepository *repository.ProfileRepository
 }
 
-func NewUserService(userRepository *repository.UserRepository) *UserService {
+func NewUserService(
+	userRepository *repository.UserRepository,
+	profileRepository *repository.ProfileRepository,
+) *UserService {
 	return &UserService{
-		userRepository: userRepository,
+		userRepository:    userRepository,
+		profileRepository: profileRepository,
 	}
 }
 
 func (s *UserService) GetUserProfile(
 	username string,
-) (*model.User, *exception.ApiError) {
+) (*model.ProfileWithUser, *exception.ApiError) {
 	user, apiErr := s.userRepository.GetUserByUsername(username)
 	if apiErr != nil {
 		return nil, apiErr
 	}
 
-	return user, nil
+	profile, apiErr := s.profileRepository.GetProfile(user.Id)
+	if apiErr != nil {
+		return nil, apiErr
+	}
+
+	return profile, nil
 }
 
 func (s *UserService) ListUsers(

@@ -34,7 +34,7 @@ func RegisterEndpoints(
 		transactor, userRepository, sessionRepository, profileRepository,
 	)
 	wishListService := service.NewWishListService(userRepository, wishListRepository)
-	userService := service.NewUserService(userRepository)
+	userService := service.NewUserService(userRepository, profileRepository)
 	itemService := service.NewItemService(
 		userRepository, wishListRepository, itemRepository,
 	)
