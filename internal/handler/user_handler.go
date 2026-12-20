@@ -3,15 +3,21 @@ package handler
 import (
 	"encoding/base64"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 
+	"github.com/dustin/go-humanize"
 	"github.com/gin-gonic/gin"
 
+	"github.com/coding-shenanigans/alchemist-service/internal/constant"
 	"github.com/coding-shenanigans/alchemist-service/internal/domain"
 	"github.com/coding-shenanigans/alchemist-service/internal/dto"
 	"github.com/coding-shenanigans/alchemist-service/internal/service"
 )
+
+const avatarFormFieldName = "avatar"
 
 type userHandler struct {
 	userService *service.UserService
@@ -90,6 +96,79 @@ func (h *userHandler) listUsers(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, res)
+}
+
+func (h *userHandler) uploadAvatar(c *gin.Context) {
+	// Protects memory and disk by rejecting oversized requests early
+	c.Request.Body = http.MaxBytesReader(
+		c.Writer, c.Request.Body, constant.MaxImageSizeBuffered,
+	)
+
+	avatarFileHeader, err := c.FormFile(avatarFormFieldName)
+	if err != nil {
+		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+			status := http.StatusRequestEntityTooLarge
+			errMessage := fmt.Sprintf(
+				"file size exceeds the %v limit",
+				humanize.IBytes(constant.MaxImageSize),
+			)
+			c.JSON(status, dto.NewErrorResponse(status, errMessage))
+			return
+		}
+
+		status := http.StatusBadRequest
+		errMessage := fmt.Sprintf(
+			"missing or invalid %q field", avatarFormFieldName,
+		)
+		c.JSON(status, dto.NewErrorResponse(status, errMessage))
+		return
+	}
+
+	if avatarFileHeader.Size > constant.MaxImageSize {
+		status := http.StatusRequestEntityTooLarge
+		errMessage := fmt.Sprintf(
+			"file size exceeds the %v limit", humanize.IBytes(constant.MaxImageSize),
+		)
+		c.JSON(status, dto.NewErrorResponse(status, errMessage))
+		return
+	}
+
+	avatarFile, err := avatarFileHeader.Open()
+	if err != nil {
+		status := http.StatusInternalServerError
+		c.JSON(status, dto.NewErrorResponse(status, "failed to read the file"))
+		return
+	}
+	defer avatarFile.Close()
+
+	authenticatedUserId := c.GetInt(constant.AuthenticatedUserId)
+	username := c.Param("username")
+
+	avatarUrl, apiErr := h.userService.UploadAvatar(
+		c.Request.Context(), authenticatedUserId, username, avatarFile,
+	)
+	if apiErr != nil {
+		c.JSON(apiErr.Status(), dto.NewErrorResponseFromApiError(apiErr))
+		return
+	}
+
+	res := &dto.UploadAvatarResponse{AvatarUrl: avatarUrl}
+	c.JSON(http.StatusOK, res)
+}
+
+func (h *userHandler) deleteAvatar(c *gin.Context) {
+	authenticatedUserId := c.GetInt(constant.AuthenticatedUserId)
+	username := c.Param("username")
+
+	apiErr := h.userService.DeleteAvatar(
+		c.Request.Context(), authenticatedUserId, username,
+	)
+	if apiErr != nil {
+		c.JSON(apiErr.Status(), dto.NewErrorResponseFromApiError(apiErr))
+		return
+	}
+
+	c.JSON(http.StatusNoContent, nil)
 }
 
 func encodePageToken(pageCursor *domain.UserPageCursor) (string, error) {

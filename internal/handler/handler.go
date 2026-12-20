@@ -1,10 +1,12 @@
 package handler
 
 import (
+	"context"
 	"log"
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/coding-shenanigans/alchemist-service/internal/blobstore"
 	"github.com/coding-shenanigans/alchemist-service/internal/database"
 	"github.com/coding-shenanigans/alchemist-service/internal/repository"
 	"github.com/coding-shenanigans/alchemist-service/internal/service"
@@ -22,6 +24,12 @@ func RegisterEndpoints(
 
 	transactor := repository.NewTransactor(db)
 
+	// connect to blob storage
+	gcs, err := blobstore.NewCloudStorage(context.Background())
+	if err != nil {
+		log.Fatalf("failed to connect to the blob storage: %v", err)
+	}
+
 	// create repositories
 	userRepository := repository.NewUserRepository(db)
 	sessionRepository := repository.NewSessionRepository(db)
@@ -34,7 +42,7 @@ func RegisterEndpoints(
 		transactor, userRepository, sessionRepository, profileRepository,
 	)
 	wishListService := service.NewWishListService(userRepository, wishListRepository)
-	userService := service.NewUserService(userRepository, profileRepository)
+	userService := service.NewUserService(userRepository, profileRepository, gcs)
 	itemService := service.NewItemService(
 		userRepository, wishListRepository, itemRepository,
 	)
@@ -56,6 +64,8 @@ func RegisterEndpoints(
 
 	hybrid.GET("/users/:username/profile", userHandler.getUserProfile)
 	public.GET("/users", userHandler.listUsers)
+	protected.PUT("/users/:username/profile/avatar", userHandler.uploadAvatar)
+	protected.DELETE("/users/:username/profile/avatar", userHandler.deleteAvatar)
 
 	protected.POST("/users/:username/wish-lists", wishListHandler.createWishList)
 	hybrid.GET("/users/:username/wish-lists", wishListHandler.listWishLists)

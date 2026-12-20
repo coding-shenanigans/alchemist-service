@@ -13,6 +13,8 @@ import (
 const (
 	portKey = "PORT"
 
+	storageBucketNameKey = "STORAGE_BUCKET_NAME"
+
 	dbHostKey     = "DB_HOST"
 	dbPortKey     = "DB_PORT"
 	dbUserKey     = "DB_USER"
@@ -38,6 +40,8 @@ const (
 var (
 	Port string
 
+	StorageBucketName string
+
 	DbHost     string
 	DbPort     int
 	DbUser     string
@@ -62,6 +66,8 @@ var (
 // Reads all environment variables.
 func Load() {
 	Port = GetEnvStrOrDefault(portKey, "9000")
+
+	StorageBucketName = GetEnvStr(storageBucketNameKey)
 
 	DbHost = GetEnvStr(dbHostKey)
 	DbPort = GetEnvInt(dbPortKey)

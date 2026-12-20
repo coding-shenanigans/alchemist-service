@@ -73,3 +73,60 @@ func (r *ProfileRepository) GetProfile(
 
 	return profile, nil
 }
+
+// Updates the avatar in the user's profile.
+func (r *ProfileRepository) UploadAvatar(
+	userId int, avatar string,
+) *exception.ApiError {
+	profile := new(model.Profile)
+	query := `
+		UPDATE profiles
+		SET 
+			avatar = $1
+		WHERE user_id = $2
+		RETURNING *;
+	`
+
+	err := sqlx.Get(
+		r.db,
+		profile,
+		query,
+		avatar,
+		userId,
+	)
+	if err != nil {
+		// TODO: log error
+		return exception.NewApiError(
+			http.StatusInternalServerError, "failed to upload the avatar",
+		)
+	}
+
+	return nil
+}
+
+// Deletes the avatar from the user's profile.
+func (r *ProfileRepository) DeleteAvatar(userId int) *exception.ApiError {
+	profile := new(model.Profile)
+	query := `
+		UPDATE profiles
+		SET 
+			avatar = NULL
+		WHERE user_id = $1
+		RETURNING *;
+	`
+
+	err := sqlx.Get(
+		r.db,
+		profile,
+		query,
+		userId,
+	)
+	if err != nil {
+		// TODO: log error
+		return exception.NewApiError(
+			http.StatusInternalServerError, "failed to delete the avatar",
+		)
+	}
+
+	return nil
+}

@@ -13,4 +13,7 @@ const (
 	ItemStatusAvailable = "available"
 	ItemStatusReserved  = "reserved"
 	ItemStatusReceived  = "received"
+
+	MaxImageSize         = 5 << 20                  // 5 MiB
+	MaxImageSizeBuffered = MaxImageSize + (1 << 20) // Adds 1 MiB size buffer
 )
