@@ -140,6 +140,11 @@ func (s *AuthService) Signout(refreshToken string) *exception.ApiError {
 func (s *AuthService) createUserSession(
 	user *model.User,
 ) (*dto.UserSession, *exception.ApiError) {
+	profile, apiErr := s.profileRepository.GetProfile(user.Id)
+	if apiErr != nil {
+		return nil, apiErr
+	}
+
 	accessToken, err := auth.GenerateAccessToken(user.Id)
 	if err != nil {
 		return nil, exception.NewApiError(
@@ -154,7 +159,7 @@ func (s *AuthService) createUserSession(
 		)
 	}
 
-	_, apiErr := s.sessionRepository.CreateSession(user.Id, refreshToken)
+	_, apiErr = s.sessionRepository.CreateSession(user.Id, refreshToken)
 	if apiErr != nil {
 		return nil, apiErr
 	}
@@ -162,6 +167,7 @@ func (s *AuthService) createUserSession(
 	return &dto.UserSession{
 		Email:        user.Email,
 		Username:     user.Username,
+		Avatar:       profile.Avatar,
 		AccessToken:  accessToken,
 		RefreshToken: refreshToken,
 	}, nil
@@ -171,6 +177,11 @@ func (s *AuthService) createUserSession(
 func (s *AuthService) refreshUserSession(
 	user *model.User, session *model.Session,
 ) (*dto.UserSession, *exception.ApiError) {
+	profile, apiErr := s.profileRepository.GetProfile(user.Id)
+	if apiErr != nil {
+		return nil, apiErr
+	}
+
 	accessToken, err := auth.GenerateAccessToken(user.Id)
 	if err != nil {
 		return nil, exception.NewApiError(
@@ -185,7 +196,7 @@ func (s *AuthService) refreshUserSession(
 		)
 	}
 
-	apiErr := s.sessionRepository.RefreshSession(session.Id, refreshToken)
+	apiErr = s.sessionRepository.RefreshSession(session.Id, refreshToken)
 	if apiErr != nil {
 		return nil, apiErr
 	}
@@ -193,6 +204,7 @@ func (s *AuthService) refreshUserSession(
 	return &dto.UserSession{
 		Email:        user.Email,
 		Username:     user.Username,
+		Avatar:       profile.Avatar,
 		AccessToken:  accessToken,
 		RefreshToken: refreshToken,
 	}, nil
