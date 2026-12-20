@@ -10,6 +10,7 @@
       "env": {
         "PORT": "9000",
         "GIN_MODE": "debug", // mode for the Gin web framework
+        "STORAGE_BUCKET_NAME": "alchemist-gcs-test",
         "DB_HOST": "localhost",
         "DB_PORT": "5432",
         "DB_USER": "postgres",
