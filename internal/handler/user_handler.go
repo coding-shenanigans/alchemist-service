@@ -78,8 +78,11 @@ func (h *userHandler) listUsers(c *gin.Context) {
 
 	userResults := make([]*dto.UserResult, len(users))
 	for i, user := range users {
-		userResults[i] = &dto.UserResult{Username: user.Username}
-		pageCursor.LastId = user.Id
+		userResults[i] = &dto.UserResult{
+			Username: user.Username,
+			Avatar:   user.Avatar,
+		}
+		pageCursor.LastId = user.UserId
 	}
 
 	res := &dto.ListUsersResponse{Users: userResults}
