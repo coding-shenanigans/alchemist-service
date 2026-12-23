@@ -188,19 +188,23 @@ func (r *UserRepository) GetUserByUsername(
 
 func (r *UserRepository) ListUsers(
 	q string, pageSize int, lastId int,
-) ([]*model.User, *exception.ApiError) {
-	users := []*model.User{}
+) ([]*model.ProfileWithUser, *exception.ApiError) {
+	profiles := []*model.ProfileWithUser{}
 	usernameFilter := "%" + q + "%"
 	query := `
-		SELECT *
-		FROM users
-		WHERE username ILIKE $1
-			AND id > $2
-		ORDER BY id
+		SELECT
+			p.*,
+			u.username
+		FROM profiles AS p
+		LEFT JOIN users AS u
+			ON p.user_id = u.id
+		WHERE u.username ILIKE $1
+			AND u.id > $2
+		ORDER BY u.id
 		LIMIT $3
 	`
 
-	err := sqlx.Select(r.db, &users, query, usernameFilter, lastId, pageSize)
+	err := sqlx.Select(r.db, &profiles, query, usernameFilter, lastId, pageSize)
 	if err != nil {
 		// TODO: log error
 		return nil, exception.NewApiError(
@@ -208,5 +212,5 @@ func (r *UserRepository) ListUsers(
 		)
 	}
 
-	return users, nil
+	return profiles, nil
 }
