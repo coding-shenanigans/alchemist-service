@@ -1,10 +1,11 @@
 package service
 
 import (
-	"bufio"
+	"bytes"
 	"context"
-	"errors"
 	"fmt"
+	"image"
+	"image/color"
 	"io"
 	"maps"
 	"mime/multipart"
@@ -12,7 +13,9 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/disintegration/imaging"
 	"github.com/google/uuid"
+	_ "golang.org/x/image/webp"
 
 	"github.com/coding-shenanigans/alchemist-service/internal/blobstore"
 	"github.com/coding-shenanigans/alchemist-service/internal/config"
@@ -117,7 +120,20 @@ func (s *UserService) UploadAvatar(
 		return "", apiErr
 	}
 
-	br, contentType, ext, apiErr := validateContentType(avatarFile)
+	data, err := io.ReadAll(avatarFile)
+	if err != nil {
+		// TODO: log error
+		return "", exception.NewApiError(
+			http.StatusInternalServerError, "failed to read the file",
+		)
+	}
+
+	apiErr = validateContentType(data)
+	if apiErr != nil {
+		return "", apiErr
+	}
+
+	processedImage, contentType, ext, apiErr := processAvatar(data)
 	if apiErr != nil {
 		return "", apiErr
 	}
@@ -126,8 +142,9 @@ func (s *UserService) UploadAvatar(
 		"%v/%v.%v", avatarFolderName, uuid.NewString(), ext,
 	)
 
-	err := s.gcs.Upload(ctx, br, objectName, contentType)
+	err = s.gcs.Upload(ctx, processedImage, objectName, contentType)
 	if err != nil {
+		// TODO: log error
 		return "", exception.NewApiError(
 			http.StatusInternalServerError, "failed to upload file",
 		)
@@ -136,20 +153,25 @@ func (s *UserService) UploadAvatar(
 	avatarUrl := fmt.Sprintf(
 		"%v/%v/%v", gcsHost, config.StorageBucketName, objectName,
 	)
+	cleanupCtx := context.WithoutCancel(ctx)
 
 	apiErr = s.profileRepository.UploadAvatar(authenticatedUserId, avatarUrl)
 	if apiErr != nil {
+		if err := s.gcs.Delete(cleanupCtx, objectName); err != nil {
+			// TODO: log message to delete orphaned object in gcs
+		}
 		return "", apiErr
 	}
 
 	// delete the old object if it exists
 	if profile.Avatar != nil {
-		// ignore errors when cleaning up old gcs objects
-		oldObjectName, _ := strings.CutPrefix(
-			*profile.Avatar,
-			fmt.Sprintf("%v/%v/", gcsHost, config.StorageBucketName),
-		)
-		_ = s.gcs.Delete(ctx, oldObjectName)
+		prefix := fmt.Sprintf("%v/%v/", gcsHost, config.StorageBucketName)
+		oldObjectName, found := strings.CutPrefix(*profile.Avatar, prefix)
+		if found {
+			if err := s.gcs.Delete(cleanupCtx, oldObjectName); err != nil {
+				// TODO: log message to delete old object in gcs
+			}
+		}
 	}
 
 	return avatarUrl, nil
@@ -175,18 +197,23 @@ func (s *UserService) DeleteAvatar(
 		return apiErr
 	}
 
-	if profile.Avatar != nil {
-		apiErr := s.profileRepository.DeleteAvatar(authenticatedUserId)
-		if apiErr != nil {
-			return apiErr
-		}
+	// nothing to delete
+	if profile.Avatar == nil {
+		return nil
+	}
 
-		// ignore errors when cleaning up old gcs objects
-		oldObjectName, _ := strings.CutPrefix(
-			*profile.Avatar,
-			fmt.Sprintf("%v/%v/", gcsHost, config.StorageBucketName),
-		)
-		_ = s.gcs.Delete(ctx, oldObjectName)
+	apiErr = s.profileRepository.DeleteAvatar(authenticatedUserId)
+	if apiErr != nil {
+		return apiErr
+	}
+
+	prefix := fmt.Sprintf("%v/%v/", gcsHost, config.StorageBucketName)
+	oldObjectName, found := strings.CutPrefix(*profile.Avatar, prefix)
+	if found {
+		cleanupCtx := context.WithoutCancel(ctx)
+		if err := s.gcs.Delete(cleanupCtx, oldObjectName); err != nil {
+			// TODO: log message to delete orphaned object in gcs
+		}
 	}
 
 	return nil
@@ -194,34 +221,77 @@ func (s *UserService) DeleteAvatar(
 
 // Checks if the content type is valid.
 func validateContentType(
-	r io.Reader,
-) (*bufio.Reader, string, string, *exception.ApiError) {
-	br := bufio.NewReader(r)
-	head, err := br.Peek(512)
-	if err != nil && !errors.Is(err, io.EOF) {
-		return nil, "", "", exception.NewApiError(
-			http.StatusInternalServerError, "failed to read the file",
-		)
-	}
-	if len(head) == 0 {
-		return nil, "", "", exception.NewApiError(
+	data []byte,
+) *exception.ApiError {
+	if len(data) == 0 {
+		return exception.NewApiError(
 			http.StatusBadRequest, "the file is empty",
 		)
 	}
 
-	contentType := http.DetectContentType(head)
-	ext, ok := allowedImageTypes[contentType]
-	if !ok {
-		values := slices.Collect(maps.Values(allowedImageTypes))
-		slices.Sort(values)
-		allowedValues := strings.Join(values, ", ")
+	contentType := http.DetectContentType(data)
+	if _, ok := allowedImageTypes[contentType]; !ok {
+		values := slices.Sorted(maps.Values(allowedImageTypes))
 		errMessage := fmt.Sprintf(
-			"unsupported image type. Supported types: [%v]", allowedValues,
+			"unsupported image type. Supported types: [%v]",
+			strings.Join(values, ", "),
 		)
-		return nil, "", "", exception.NewApiError(
+		return exception.NewApiError(
 			http.StatusUnsupportedMediaType, errMessage,
 		)
 	}
 
-	return br, contentType, ext, nil
+	return nil
+}
+
+// Removes metadata and resizes the avatar image.
+func processAvatar(
+	data []byte,
+) (*bytes.Buffer, string, string, *exception.ApiError) {
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil {
+		// TODO: log error
+		return nil, "", "", exception.NewApiError(
+			http.StatusBadRequest, "failed to decode the file",
+		)
+	}
+	if cfg.Width*cfg.Height > 25_000_000 {
+		return nil, "", "", exception.NewApiError(
+			http.StatusRequestEntityTooLarge, "the file dimensions are too large",
+		)
+	}
+
+	img, err := imaging.Decode(
+		bytes.NewReader(data), imaging.AutoOrientation(true),
+	)
+	if err != nil {
+		// TODO: log error
+		return nil, "", "", exception.NewApiError(
+			http.StatusBadRequest, "failed to decode the file",
+		)
+	}
+
+	square := imaging.Fill(img, 512, 512, imaging.Center, imaging.Lanczos)
+	flat := imaging.Overlay(
+		imaging.New(512, 512, color.White), square, image.Point{}, 1,
+	)
+	out := new(bytes.Buffer)
+
+	err = imaging.Encode(out, flat, imaging.JPEG)
+	if err != nil {
+		// TODO: log error
+		return nil, "", "", exception.NewApiError(
+			http.StatusInternalServerError, "failed to process file",
+		)
+	}
+
+	contentType := "image/jpeg"
+	ext, ok := allowedImageTypes[contentType]
+	if !ok {
+		return nil, "", "", exception.NewApiError(
+			http.StatusInternalServerError, "file extension is not in allowed list",
+		)
+	}
+
+	return out, contentType, ext, nil
 }
